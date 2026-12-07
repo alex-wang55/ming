@@ -65,6 +65,10 @@ function Content({ content, t, playing, play, muted }) {
   const tags = parseToneTags(content);
   const text = stripTags(content)
     .replace(/^#{1,6}\s+/gm, "")
+    // A stripped [TONE:...] tag can leave "word ." or a double space behind; tidy both
+    // (the iOS app does the same).
+    .replace(/[ \t]+([.,!?;:，。！？；：])/g, "$1")
+    .replace(/([^\s])[ \t]{2,}/g, "$1 ")
     .replace(/[ \t]+\n/g, "\n")
     .trim();
 

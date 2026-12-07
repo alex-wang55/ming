@@ -20,10 +20,18 @@ export function nextReview(word, rating, now = Date.now()) {
   };
 }
 
+// Counts calendar days in the learner's time zone, not 24-hour blocks: a word due at
+// 9am tomorrow is "Tomorrow" even when that's less than a day away.
 export function describeNextReview(word, now = Date.now()) {
-  const ms = new Date(word.next_review).getTime() - now;
-  if (ms <= 0) return "Due now";
-  if (ms < DAY) return "Later today"; // not in the "Due" count yet, so don't call it due
-  const days = Math.round(ms / DAY);
+  const due = new Date(word.next_review).getTime();
+  if (due <= now) return "Due now";
+  const days = Math.round((startOfDay(due) - startOfDay(now)) / DAY);
+  if (days === 0) return "Later today"; // not in the "Due" count yet, so don't call it due
   return days === 1 ? "Tomorrow" : `In ${days} days`;
+}
+
+function startOfDay(ms) {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
 }

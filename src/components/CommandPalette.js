@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { LESSONS } from "@/lib/lessons";
+import { matchesWord } from "@/lib/search";
 import { themes, font, radius } from "@/lib/theme";
 
 export default function CommandPalette({ open, onClose, theme, words = [], onSelectLesson, onSelectTab, isMobile = false }) {
@@ -36,14 +37,7 @@ export default function CommandPalette({ open, onClose, theme, words = [], onSel
     const lm = allLessons
       .filter((l) => l.title.toLowerCase().includes(q) || l.sub.toLowerCase().includes(q))
       .slice(0, 5);
-    const wm = words
-      .filter(
-        (w) =>
-          w.chinese?.includes(query) ||
-          w.pinyin?.toLowerCase().includes(q) ||
-          w.meaning?.toLowerCase().includes(q)
-      )
-      .slice(0, 5);
+    const wm = words.filter((w) => matchesWord(w, query)).slice(0, 5);
     const tm = tabs.filter((x) => x.label.toLowerCase().includes(q));
 
     if (lm.length) groups.push({ label: "Lessons", items: lm.map((l) => ({ type: "lesson", ...l })) });
@@ -231,7 +225,7 @@ export default function CommandPalette({ open, onClose, theme, words = [], onSel
         >
           {[
             ["enter", "open"],
-            ["up down", "navigate"],
+            ["↑ ↓", "navigate"],
             ["esc", "close"],
           ].map(([k, l]) => (
             <span key={k} style={{ fontSize: "11px", color: t.textFaint }}>

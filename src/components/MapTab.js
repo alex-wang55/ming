@@ -14,13 +14,27 @@ const PROVINCE_CENTROIDS = {
   harbin:    [126.5, 45.8],
 };
 
+// Not to scale: Vancouver sits in the top corner, and Singapore below China, roughly
+// the direction it really is. Each label goes on the side facing into the map.
 const DIASPORA = [
-  { id: "vancouver", name: "Vancouver", chineseName: "温哥华", lon: 65, lat: 48 },
-  { id: "singapore", name: "Singapore", chineseName: "新加坡", lon: 135, lat: 16 },
+  { id: "vancouver", name: "Vancouver", chineseName: "温哥华", lon: 65, lat: 48, label: "right" },
+  { id: "singapore", name: "Singapore", chineseName: "新加坡", lon: 104, lat: 16.5, label: "right" },
 ];
 
 const VIEW = { x0: 62, y0: 14, x1: 138, y1: 54 };
 const SVG_W = 960, SVG_H = 580;
+
+// Map labels: dark ink with a light halo, readable on any province colour.
+const INK = "#4a3418";
+const HALO = "#fbf5ea";
+const LABEL_FONT = "'Noto Sans SC', sans-serif";
+
+const LEGEND = [
+  { label: "Clickable region", fill: "#c4a868" },
+  { label: "Selected", fill: "#8b6a3a" },
+  { label: "Taiwan", fill: "#c4a868" },
+  { label: "Diaspora city", fill: "#d4b87a", dashed: true },
+];
 
 function project(lon, lat) {
   const x = ((lon - VIEW.x0) / (VIEW.x1 - VIEW.x0)) * SVG_W;
@@ -37,6 +51,24 @@ function matchRegion(name) {
   return map[name] || null;
 }
 
+// SVG units per CSS pixel. The map scales with its box, so text drawn at a fixed SVG
+// size came out 4-7px on most screens; sizes go through this to stay readable.
+function useUnitsPerPx(ref) {
+  const [units, setUnits] = useState(1);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      // The map keeps its shape, so the tighter side sets the scale.
+      if (width && height) setUnits(1 / Math.min(width / SVG_W, height / SVG_H));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return units;
+}
+
 export default function MapTab({ onStartLesson, theme = "light", isMobile = false }) {
   const t = themes[theme];
   const styles = makeStyles(t, isMobile);
@@ -47,7 +79,11 @@ export default function MapTab({ onStartLesson, theme = "light", isMobile = fals
   const [selected, setSelected] = useState(null);
   const [tooltip, setTooltip] = useState(null);
   const svgRef = useRef(null);
+  const wrapRef = useRef(null);
   const detailRef = useRef(null);
+  const units = useUnitsPerPx(svgRef);
+  // `cssPx` CSS pixels in SVG units, but never smaller than the original design (`min`).
+  const size = (cssPx, min) => Math.max(min, cssPx * units);
 
   useEffect(() => {
     let cancelled = false;
@@ -92,30 +128,41 @@ export default function MapTab({ onStartLesson, theme = "light", isMobile = fals
   }
 
   function handleMouseMove(e, rid, name) {
-    const svg = svgRef.current;
-    if (!svg) return;
-    const rect = svg.getBoundingClientRect();
-    const scaleX = SVG_W / rect.width;
-    const scaleY = SVG_H / rect.height;
-    const x = (e.clientX - rect.left) * scaleX;
-    const y = (e.clientY - rect.top) * scaleY;
-    setTooltip({ x, y, rid, name });
+    const box = wrapRef.current?.getBoundingClientRect();
+    if (!box) return;
+    setTooltip({ x: e.clientX - box.left, y: e.clientY - box.top, width: box.width, rid });
     setHovered(rid || name);
   }
+
+  function clearHover() {
+    setHovered(null);
+    setTooltip(null);
+  }
+
+  const labelProps = {
+    fill: INK,
+    stroke: HALO,
+    strokeWidth: size(3, 2.5),
+    strokeLinejoin: "round",
+    paintOrder: "stroke",
+    fontFamily: LABEL_FONT,
+    fontSize: size(12, 9),
+  };
+  const tipRegion = !isMobile && tooltip?.rid ? REGIONS.find((r) => r.id === tooltip.rid) : null;
 
   return (
     <div style={styles.container}>
       {/* Map */}
-      <div style={styles.mapWrapper}>
+      <div style={styles.mapWrapper} ref={wrapRef}>
         <svg
           ref={svgRef}
           viewBox={`0 0 ${SVG_W} ${SVG_H}`}
           style={styles.svg}
-          onMouseLeave={() => { setHovered(null); setTooltip(null); }}
+          onMouseLeave={clearHover}
         >
           {/* Parchment background */}
           <defs>
-            <radialGradient id="parchment" cx="50%" cy="50%" r="70%">
+            <radialGradient id="parchment" gradientUnits="userSpaceOnUse" cx={SVG_W / 2} cy={SVG_H / 2} r={SVG_W * 0.7}>
               <stop offset="0%" stopColor="#f0e4cc" />
               <stop offset="100%" stopColor="#e4d4b0" />
             </radialGradient>
@@ -126,15 +173,16 @@ export default function MapTab({ onStartLesson, theme = "light", isMobile = fals
             </filter>
           </defs>
 
-          <rect width={SVG_W} height={SVG_H} fill="url(#parchment)" />
+          {/* Drawn past the edges so the paper and grid fill the whole panel, not a band across it. */}
+          <rect x={-SVG_W} y={-SVG_H} width={SVG_W * 3} height={SVG_H * 3} fill="url(#parchment)" />
           <rect width={SVG_W} height={SVG_H} fill="#c8a860" opacity="0.04" filter="url(#papernoise)" />
 
           {/* Subtle grid lines like old maps */}
-          {[...Array(8)].map((_, i) => (
-            <line key={`h${i}`} x1="0" y1={i * (SVG_H / 7)} x2={SVG_W} y2={i * (SVG_H / 7)} stroke="#c4b088" strokeWidth="0.4" opacity="0.4" />
+          {Array.from({ length: 22 }, (_, i) => (i - 7) * (SVG_H / 7)).map((y) => (
+            <line key={`h${y}`} x1={-SVG_W} y1={y} x2={SVG_W * 2} y2={y} stroke="#c4b088" strokeWidth="0.4" opacity="0.4" />
           ))}
-          {[...Array(12)].map((_, i) => (
-            <line key={`v${i}`} x1={i * (SVG_W / 11)} y1="0" x2={i * (SVG_W / 11)} y2={SVG_H} stroke="#c4b088" strokeWidth="0.4" opacity="0.4" />
+          {Array.from({ length: 34 }, (_, i) => (i - 11) * (SVG_W / 11)).map((x) => (
+            <line key={`v${x}`} x1={x} y1={-SVG_H} x2={x} y2={SVG_H * 2} stroke="#c4b088" strokeWidth="0.4" opacity="0.4" />
           ))}
 
           {/* Province paths */}
@@ -153,21 +201,21 @@ export default function MapTab({ onStartLesson, theme = "light", isMobile = fals
                 strokeWidth={isMatched ? "1.2" : "0.8"}
                 style={{ cursor: isMatched ? "pointer" : "default", transition: "fill 0.2s" }}
                 onMouseMove={e => handleMouseMove(e, rid, name)}
-                onMouseLeave={() => { setHovered(null); setTooltip(null); }}
+                onMouseLeave={clearHover}
                 onClick={() => isMatched && setSelected(rid)}
               />
             );
           }) : geoFailed ? (
             <g style={{ cursor: "pointer" }} onClick={() => setAttempt((n) => n + 1)}>
-              <text x={SVG_W / 2} y={SVG_H / 2 - 8} fill="#8b6a3a" textAnchor="middle" fontSize="18" fontFamily="Georgia, serif">
+              <text x={SVG_W / 2} y={SVG_H / 2 - 8} fill="#8b6a3a" textAnchor="middle" fontSize={size(15, 18)} fontFamily="Georgia, serif">
                 Couldn't load the map.
               </text>
-              <text x={SVG_W / 2} y={SVG_H / 2 + 18} fill="#b89860" textAnchor="middle" fontSize="15" fontFamily="Georgia, serif" textDecoration="underline">
+              <text x={SVG_W / 2} y={SVG_H / 2 + size(22, 18)} fill="#8b6a3a" textAnchor="middle" fontSize={size(13, 15)} fontFamily="Georgia, serif" textDecoration="underline">
                 Tap to try again
               </text>
             </g>
           ) : (
-            <text x={SVG_W / 2} y={SVG_H / 2} fill="#b89860" textAnchor="middle" fontSize="18" fontFamily="Georgia, serif">
+            <text x={SVG_W / 2} y={SVG_H / 2} fill="#8b6a3a" textAnchor="middle" fontSize={size(15, 18)} fontFamily="Georgia, serif">
               Loading map...
             </text>
           )}
@@ -175,16 +223,17 @@ export default function MapTab({ onStartLesson, theme = "light", isMobile = fals
           {/* Taiwan */}
           {(() => {
             const [tx, ty] = project(121.5, 24.0);
+            const on = selected === "taipei";
             return (
               <g style={{ cursor: "pointer" }}
                 onClick={() => setSelected("taipei")}
                 onMouseMove={e => handleMouseMove(e, "taipei", "台灣")}
-                onMouseLeave={() => { setHovered(null); setTooltip(null); }}
+                onMouseLeave={clearHover}
               >
-                <circle cx={tx} cy={ty} r="14"
-                  fill={selected === "taipei" ? "#8b6a3a" : hovered === "taipei" ? "#b8924a" : "#c4a868"}
-                  stroke="#b89860" strokeWidth="1.5" />
-                <text x={tx} y={ty + 4} fontSize="9" fill={selected === "taipei" ? "#fff7ec" : "#6a4a2a"} textAnchor="middle" fontFamily="'Noto Sans SC', sans-serif" style={{ pointerEvents: "none" }}>台灣</text>
+                <circle cx={tx} cy={ty} r={size(15, 14)}
+                  fill={on ? "#8b6a3a" : hovered === "taipei" ? "#b8924a" : "#c4a868"}
+                  stroke="#b89860" strokeWidth={size(1.2, 1.5)} />
+                <text x={tx} y={ty} dy="0.35em" fontSize={size(11, 9)} fill={on ? "#fff7ec" : "#4a3418"} textAnchor="middle" fontFamily={LABEL_FONT} style={{ pointerEvents: "none" }}>台灣</text>
               </g>
             );
           })()}
@@ -194,14 +243,14 @@ export default function MapTab({ onStartLesson, theme = "light", isMobile = fals
             const [x, y] = project(lon, lat);
             const r = REGIONS.find(r => r.id === id);
             if (!r) return null;
+            const on = selected === id;
             return (
               <g key={id} style={{ pointerEvents: "none" }}>
-                <circle cx={x} cy={y} r="5"
-                  fill={selected === id ? "#fff7ec" : "#f5ede0"}
-                  stroke={selected === id ? "#8b6a3a" : "#b89860"}
-                  strokeWidth="1.5" />
-                <text x={x} y={y - 9} fontSize="9" fill={selected === id ? "#8b6a3a" : "#6a4a2a"}
-                  textAnchor="middle" fontFamily="'Noto Sans SC', sans-serif" fontWeight="500">
+                <circle cx={x} cy={y} r={size(3.5, 5)}
+                  fill={on ? "#fff7ec" : "#f5ede0"}
+                  stroke={on ? "#8b6a3a" : "#b89860"}
+                  strokeWidth={size(1.2, 1.5)} />
+                <text x={x} y={y - size(6, 9)} textAnchor="middle" fontWeight={on ? 700 : 500} {...labelProps}>
                   {r.chineseName}
                 </text>
               </g>
@@ -211,43 +260,26 @@ export default function MapTab({ onStartLesson, theme = "light", isMobile = fals
           {/* Diaspora cities */}
           {DIASPORA.map(c => {
             const [cx, cy] = project(c.lon, c.lat);
+            const on = selected === c.id;
+            const r = size(12, 12);
+            const gap = r + size(5, 4);
             return (
               <g key={c.id} style={{ cursor: "pointer" }}
                 onClick={() => setSelected(c.id)}
                 onMouseMove={e => handleMouseMove(e, c.id, c.name)}
-                onMouseLeave={() => { setHovered(null); setTooltip(null); }}
+                onMouseLeave={clearHover}
               >
-                <circle cx={cx} cy={cy} r="12"
-                  fill={selected === c.id ? "#8b6a3a" : hovered === c.id ? "#b8924a" : "#d4b87a"}
-                  stroke="#b89860" strokeWidth="1.5"
-                  strokeDasharray={selected === c.id ? "none" : "4 2"} />
-                <text x={cx} y={cy + 4} fontSize="10" fill={selected === c.id ? "#fff7ec" : "#6a4a2a"} textAnchor="middle" style={{ pointerEvents: "none" }}>✈</text>
-                <text x={cx} y={cy + 22} fontSize="8" fill="#6a4a2a" textAnchor="middle" fontFamily="'Noto Sans SC', sans-serif" style={{ pointerEvents: "none" }}>{c.chineseName}</text>
-                <text x={cx} y={cy + 32} fontSize="7" fill="#b89860" textAnchor="middle" style={{ pointerEvents: "none" }}>{c.name}</text>
+                <circle cx={cx} cy={cy} r={r}
+                  fill={on ? "#8b6a3a" : hovered === c.id ? "#b8924a" : "#d4b87a"}
+                  stroke="#b89860" strokeWidth={size(1.2, 1.5)}
+                  strokeDasharray={on ? "none" : `${size(3, 4)} ${size(2, 2)}`} />
+                <text x={cx} y={cy} dy="0.35em" fontSize={size(11, 10)} fill={on ? "#fff7ec" : "#6a4a2a"} textAnchor="middle" style={{ pointerEvents: "none" }}>✈</text>
+                <text x={c.label === "right" ? cx + gap : cx - gap} y={cy} dy="0.35em" textAnchor={c.label === "right" ? "start" : "end"} fontWeight={on ? 700 : 500} style={{ pointerEvents: "none" }} {...labelProps}>
+                  {c.chineseName}
+                </text>
               </g>
             );
           })}
-
-          {/* Tooltip */}
-          {tooltip && tooltip.rid && (() => {
-            const r = REGIONS.find(r => r.id === tooltip.rid);
-            if (!r) return null;
-            const tw = 160, th = 48;
-            let tx = tooltip.x + 16;
-            let ty = tooltip.y - 56;
-            if (tx + tw > SVG_W - 10) tx = tooltip.x - tw - 16;
-            if (tx < 10) tx = 10;
-            if (ty < 10) ty = tooltip.y + 16;
-            if (ty + th > SVG_H - 10) ty = tooltip.y - th - 8;
-            return (
-              <g style={{ pointerEvents: "none" }}>
-                <rect x={tx} y={ty} width={tw} height={th} rx="6" fill="#fff7ec" stroke="#e8d4a8" strokeWidth="1" />
-                <text x={tx + 10} y={ty + 16} fontSize="13" fontWeight="500" fill="#8b6a3a" fontFamily="'Noto Sans SC', sans-serif">{r.chineseName}</text>
-                <text x={tx + 10} y={ty + 28} fontSize="10" fill="#b89060">{r.name} · {REGION_TYPES[r.type].label}</text>
-                <text x={tx + 10} y={ty + 40} fontSize="10" fill="#c4903a">{isMobile ? "Tap to explore →" : "Click to explore →"}</text>
-              </g>
-            );
-          })()}
 
           {/* Compass rose */}
           {(() => {
@@ -265,31 +297,81 @@ export default function MapTab({ onStartLesson, theme = "light", isMobile = fals
               </g>
             );
           })()}
-
-          {/* Legend */}
-          <g transform={`translate(12, ${SVG_H - 105})`}>
-            <rect width="130" height="98" rx="6" fill="#fff7ec" stroke="#e8d4a8" strokeWidth="0.8" fillOpacity="0.95" />
-            <text x="10" y="16" fontSize="9" fill="#b89060" fontWeight="600" fontFamily="Georgia, serif" letterSpacing="0.05em">LEGEND</text>
-            <circle cx="18" cy="30" r="5" fill="#c4a868" stroke="#b89860" strokeWidth="1" />
-            <text x="28" y="34" fontSize="8" fill="#6a5840">Clickable region</text>
-            <circle cx="18" cy="46" r="5" fill="#8b6a3a" />
-            <text x="28" y="50" fontSize="8" fill="#6a5840">Selected</text>
-            <circle cx="18" cy="62" r="5" fill="#c4a868" stroke="#b89860" strokeWidth="1.5" />
-            <text x="28" y="66" fontSize="8" fill="#6a5840">Taiwan</text>
-            <circle cx="18" cy="78" r="5" fill="#d4b87a" stroke="#b89860" strokeWidth="1.5" strokeDasharray="3 2" />
-            <text x="28" y="82" fontSize="8" fill="#6a5840">Diaspora city</text>
-            <text x="10" y="94" fontSize="7" fill="#b89060" fontStyle="italic">{isMobile ? "Tap a region to explore" : "Hover to preview · click to explore"}</text>
-          </g>
         </svg>
+
+        {/* Legend and tooltip are HTML on top of the map, so their text stays a normal size. */}
+        {!isMobile && (
+          <div style={styles.legend}>
+            <p style={styles.legendTitle}>Legend</p>
+            {LEGEND.map((item) => (
+              <div key={item.label} style={styles.legendRow}>
+                <span
+                  style={{
+                    width: "10px",
+                    height: "10px",
+                    borderRadius: "50%",
+                    background: item.fill,
+                    border: `1.5px ${item.dashed ? "dashed" : "solid"} #b89860`,
+                    flexShrink: 0,
+                  }}
+                />
+                {item.label}
+              </div>
+            ))}
+            <p style={styles.legendHint}>Hover to preview · click to explore</p>
+          </div>
+        )}
+
+        {tipRegion && (
+          <div
+            style={{
+              ...styles.tooltip,
+              left: tooltip.x + 16 + 190 > tooltip.width ? Math.max(8, tooltip.x - 16 - 190) : tooltip.x + 16,
+              top: Math.max(8, tooltip.y - 76),
+            }}
+          >
+            <p style={{ margin: 0, fontFamily: font.cn, fontSize: "16px", fontWeight: 600, color: "#8b6a3a" }}>{tipRegion.chineseName}</p>
+            <p style={{ margin: "1px 0 4px", fontSize: "12px", color: "#5e4a30" }}>
+              {tipRegion.name} · {REGION_TYPES[tipRegion.type].label}
+            </p>
+            <p style={{ margin: 0, fontSize: "12px", fontWeight: 600, color: "#8b6a3a" }}>Click to explore →</p>
+          </div>
+        )}
       </div>
 
       {/* Detail panel */}
       <div style={styles.detail} ref={detailRef}>
+        {/* Every region as a button: readable on a small map, and reachable by keyboard. */}
+        <div role="group" aria-label="Regions" style={styles.chips}>
+          {REGIONS.map((r) => {
+            const on = selected === r.id;
+            return (
+              <button
+                key={r.id}
+                className={on ? undefined : "hov"}
+                aria-pressed={on}
+                onClick={() => setSelected(r.id)}
+                style={{
+                  ...styles.chip,
+                  background: on ? t.accent : t.surface,
+                  border: `1px solid ${on ? t.accent : t.border}`,
+                  color: on ? t.btnText : t.textSecondary,
+                }}
+              >
+                <span style={{ fontFamily: font.cn, color: on ? t.btnText : t.accent }}>{r.chineseName}</span>
+                {r.name}
+              </button>
+            );
+          })}
+        </div>
+
         {!region ? (
           <div style={styles.placeholder}>
             <p style={styles.placeholderIcon}>🗺️</p>
-            <p style={styles.placeholderTitle}>{isMobile ? "Tap a region" : "Click a region"}</p>
-            <p style={styles.placeholderText}>Select a highlighted province, Taiwan, or a diaspora city to explore its accent, culture, and food</p>
+            <p style={styles.placeholderTitle}>Pick a region</p>
+            <p style={styles.placeholderText}>
+              Choose one above or {isMobile ? "tap" : "click"} the map to explore its accent, culture, and food
+            </p>
           </div>
         ) : (
           <div>
@@ -326,7 +408,7 @@ export default function MapTab({ onStartLesson, theme = "light", isMobile = fals
               </div>
             </Section>
 
-            <button style={styles.startBtn} onClick={() => onStartLesson(region)}>
+            <button className="press hov-solid" style={styles.startBtn} onClick={() => onStartLesson(region)}>
               Start lesson in {region.name} →
             </button>
           </div>
@@ -353,16 +435,23 @@ function makeStyles(t, isMobile) {
       ? { height: "100%", overflowY: "auto", background: t.bg }
       : { display: "flex", height: "100%", overflow: "hidden" },
     mapWrapper: isMobile
-      ? { background: "#e8d8b8", borderBottom: `1px solid ${t.border}` }
-      : { flex: "0 0 63%", background: "#e8d8b8", display: "flex", alignItems: "center", justifyContent: "center", borderRight: `1px solid ${t.border}` },
+      ? { position: "relative", background: "#e4d4b0", borderBottom: `1px solid ${t.border}` }
+      : { position: "relative", flex: "0 0 63%", background: "#e4d4b0", display: "flex", alignItems: "center", justifyContent: "center", borderRight: `1px solid ${t.border}`, overflow: "hidden" },
     svg: { width: "100%", height: isMobile ? "auto" : "100%", display: "block" },
+    legend: { position: "absolute", left: "12px", bottom: "12px", background: "rgba(255,247,236,0.95)", border: "1px solid #e8d4a8", borderRadius: "8px", padding: "9px 11px", display: "flex", flexDirection: "column", gap: "5px", pointerEvents: "none" },
+    legendTitle: { margin: "0 0 1px", fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#8b6a3a", fontFamily: "Georgia, serif" },
+    legendRow: { display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: "#5e4a30" },
+    legendHint: { margin: "2px 0 0", fontSize: "11.5px", fontStyle: "italic", color: "#7a6040" },
+    tooltip: { position: "absolute", width: "190px", pointerEvents: "none", background: "#fff7ec", border: "1px solid #e8d4a8", borderRadius: "8px", padding: "8px 11px", boxShadow: "0 4px 14px rgba(74,52,24,0.15)", zIndex: 1 },
     detail: isMobile
       ? { padding: "16px 14px 24px", background: t.bg, scrollMarginTop: "8px" }
-      : { flex: 1, overflowY: "auto", padding: "20px", background: t.bg },
-    placeholder: { height: isMobile ? "auto" : "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "10px", textAlign: "center", padding: isMobile ? "16px" : "24px" },
+      : { flex: 1, overflowY: "auto", padding: "20px", background: t.bg, display: "flex", flexDirection: "column" },
+    chips: { display: "flex", flexWrap: "wrap", gap: "6px", marginBottom: "16px" },
+    chip: { display: "inline-flex", alignItems: "baseline", gap: "5px", padding: "5px 11px", borderRadius: radius.full, fontSize: "12.5px", fontWeight: 500, transition: "background-color 0.15s, border-color 0.15s" },
+    placeholder: { flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "10px", textAlign: "center", padding: isMobile ? "16px" : "24px" },
     placeholderIcon: { fontSize: "40px", margin: 0 },
     placeholderTitle: { fontSize: "16px", fontWeight: 500, color: t.text, margin: 0 },
-    placeholderText: { fontSize: "13px", color: t.textMuted, maxWidth: "240px", lineHeight: 1.6, margin: 0 },
+    placeholderText: { fontSize: "13px", color: t.textMuted, maxWidth: "260px", lineHeight: 1.6, margin: 0 },
     detailHeader: { marginBottom: "8px" },
     typeBadge: { fontSize: "12px", padding: "3px 10px", borderRadius: "20px", fontWeight: 500 },
     detailChinese: { fontSize: "32px", fontFamily: font.cn, color: t.accent, margin: "8px 0 2px", fontWeight: 500, lineHeight: 1 },
@@ -371,7 +460,8 @@ function makeStyles(t, isMobile) {
     sectionTitle: { fontSize: "12px", fontWeight: 600, color: t.textSecondary, margin: "0 0 6px" },
     detailText: { fontSize: "13px", color: t.textSecondary, lineHeight: "1.6", margin: 0 },
     scenarioList: { display: "flex", flexWrap: "wrap", gap: "5px" },
-    scenarioPill: { fontSize: "12px", padding: "3px 9px", borderRadius: "20px", background: t.accentSoft, border: `1px solid ${t.accentBorder}`, color: t.accent },
+    // Plain tags, not pills: the accent pills above are buttons, and these don't do anything.
+    scenarioPill: { fontSize: "12px", padding: "3px 8px", borderRadius: radius.sm, background: t.surfaceAlt, color: t.textSecondary },
     startBtn: { width: "100%", marginTop: "14px", padding: "12px", borderRadius: radius.md, background: t.accent, border: "none", color: t.btnText, fontSize: "14px", fontWeight: 500, cursor: "pointer", fontFamily: "Georgia, serif" },
   };
 }

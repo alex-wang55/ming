@@ -43,10 +43,21 @@ describe("nextReview", () => {
 });
 
 describe("describeNextReview", () => {
+  // Local times, so the day boundaries hold in any time zone the tests run in.
+  const at = (day, hour) => new Date(2026, 9, day, hour).getTime();
+
   it("labels past, same-day, and future reviews", () => {
-    expect(describeNextReview({ next_review: iso(now - MINUTE) }, now)).toBe("Due now");
-    expect(describeNextReview({ next_review: iso(now + 3 * 60 * MINUTE) }, now)).toBe("Later today");
-    expect(describeNextReview({ next_review: iso(now + DAY) }, now)).toBe("Tomorrow");
-    expect(describeNextReview({ next_review: iso(now + 5 * DAY) }, now)).toBe("In 5 days");
+    const noon = at(12, 12);
+    expect(describeNextReview({ next_review: iso(noon - MINUTE) }, noon)).toBe("Due now");
+    expect(describeNextReview({ next_review: iso(at(12, 15)) }, noon)).toBe("Later today");
+    expect(describeNextReview({ next_review: iso(at(13, 12)) }, noon)).toBe("Tomorrow");
+    expect(describeNextReview({ next_review: iso(at(17, 12)) }, noon)).toBe("In 5 days");
+  });
+
+  it("counts calendar days, not 24-hour blocks", () => {
+    // Saved at 6pm, due 5pm the next day: under 24 hours away, but tomorrow.
+    expect(describeNextReview({ next_review: iso(at(13, 17)) }, at(12, 18))).toBe("Tomorrow");
+    expect(describeNextReview({ next_review: iso(at(13, 1)) }, at(12, 23))).toBe("Tomorrow");
+    expect(describeNextReview({ next_review: iso(at(12, 23)) }, at(12, 8))).toBe("Later today");
   });
 });

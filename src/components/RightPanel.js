@@ -31,6 +31,7 @@ export default function RightPanel({
   streak,
   activity,
   onStartLesson,
+  currentLessonId,
   theme,
   goalText,
   deadlineDate,
@@ -76,6 +77,9 @@ export default function RightPanel({
           padding: "13px",
           position: "relative",
           overflow: "hidden",
+          // overflow: hidden lets a flex item shrink below its content, which cut off
+          // "Hear it" on shorter screens; the panel scrolls instead.
+          flexShrink: 0,
         }}
       >
         <Label t={t} color={t.accent}>
@@ -204,7 +208,7 @@ export default function RightPanel({
                 padding: "4px 11px",
               }}
             >
-              Start lesson <ChevronIcon />
+              {next.id === currentLessonId ? "Continue" : "Start lesson"} <ChevronIcon />
             </span>
           </button>
         ) : (

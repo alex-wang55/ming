@@ -4,11 +4,20 @@ import { postJSON } from "@/lib/api";
 const cache = new Map();
 const MAX_CACHED = 100;
 let current = null;
+let utterance = null; // kept referenced: Chrome can drop one mid-sentence otherwise
+
+// "server": Google TTS through /api/tts, which needs a signed-in user.
+// "browser": the device's own voices, for the demo, where nobody is signed in.
+let source = "server";
+export function setSpeechSource(next) {
+  source = next;
+}
 
 // Plays Mandarin TTS for `text`. Resolves when playback ends or is interrupted.
 export async function speak(text) {
   const key = text.trim();
   if (!key) return;
+  if (source === "browser") return speakInBrowser(key);
 
   let src = cache.get(key);
   if (!src) {
@@ -28,6 +37,29 @@ export async function speak(text) {
     audio.onpause = resolve;
     audio.onerror = () => reject(new Error("Playback failed"));
     audio.play().catch(reject);
+  });
+}
+
+function speakInBrowser(text) {
+  const synth = window.speechSynthesis;
+  if (!synth || typeof SpeechSynthesisUtterance === "undefined") {
+    return Promise.reject(new Error("Speech isn't available in this browser"));
+  }
+  if (current) current.pause();
+  if (synth.speaking || synth.pending) synth.cancel();
+
+  const voices = synth.getVoices();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "zh-CN";
+  u.voice = voices.find((v) => /^zh[-_]CN/i.test(v.lang)) || voices.find((v) => /^zh/i.test(v.lang)) || null;
+  u.rate = 0.85;
+  utterance = u;
+  return new Promise((resolve, reject) => {
+    u.onend = resolve;
+    // Starting another word cancels this one; that's not a failure.
+    u.onerror = (e) =>
+      e.error === "interrupted" || e.error === "canceled" ? resolve() : reject(new Error(e.error || "Speech failed"));
+    synth.speak(u);
   });
 }
 

@@ -62,6 +62,7 @@ export default function AppShell({
   onUpdateProfile,
   finished,
   onDismissFinished,
+  demo = false,
 }) {
   const theme = settings.theme;
   const t = themes[theme];
@@ -94,6 +95,13 @@ export default function AppShell({
   }, []);
 
   useEffect(() => () => clearTimeout(blurTimer.current), []);
+
+  // The lesson already under way reopens its chat instead of starting over,
+  // whether it's picked from the path, "Up next" or search.
+  function openLesson(lesson) {
+    if (lesson.id === currentLesson?.id) setTab("chat");
+    else onStartLesson(lesson);
+  }
 
   // On phones the tab bar hides while typing so the keyboard and input get the room.
   function onInputFocus(focused) {
@@ -154,7 +162,7 @@ export default function AppShell({
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
             <SearchButton t={t} compact={isMobile} onClick={() => setPaletteOpen(true)} />
-            <UserMenu user={user} wordCount={words.length} streak={streak} theme={theme} compact={isMobile} />
+            <UserMenu user={user} wordCount={words.length} streak={streak} theme={theme} compact={isMobile} demo={demo} />
           </div>
         </header>
 
@@ -163,8 +171,7 @@ export default function AppShell({
             <div className="tab-in" style={{ flex: 1, minHeight: 0 }}>
               <LearnTab
                 completedLessons={completedLessons}
-                // The lesson already under way reopens its chat instead of starting over.
-                onStartLesson={(lesson) => (lesson.id === currentLesson?.id ? setTab("chat") : onStartLesson(lesson))}
+                onStartLesson={openLesson}
                 currentLessonId={currentLesson?.id}
                 wordCount={words.length}
                 dueCount={dueCount}
@@ -262,6 +269,8 @@ export default function AppShell({
                     compact={isMobile}
                     usageLeft={usageLeft}
                     onFocusChange={isMobile ? onInputFocus : undefined}
+                    voice={!demo}
+                    note={demo ? "Demo replies are pre-written. Sign up to chat for real." : null}
                   />
                 </div>
               </footer>
@@ -288,6 +297,7 @@ export default function AppShell({
                 updateSettings={updateSettings}
                 profile={profile}
                 onUpdateProfile={onUpdateProfile}
+                demo={demo}
               />
             </div>
           )}
@@ -303,14 +313,16 @@ export default function AppShell({
         onClose={() => setPaletteOpen(false)}
         theme={theme}
         words={words}
-        onSelectLesson={onStartLesson}
+        onSelectLesson={openLesson}
         onSelectTab={setTab}
         isMobile={isMobile}
       />
 
       {finished && (
         <LessonDone
-          key={finished.id}
+          // Prefixed: every 3rd lesson opens a review in the same millisecond, and
+          // two siblings with one key left this banner stuck on screen.
+          key={`done-${finished.id}`}
           finished={finished}
           total={TOTAL_LESSONS}
           next={nextLesson}
@@ -326,7 +338,7 @@ export default function AppShell({
 
       {review && (
         <Checkpoint
-          key={review.id}
+          key={`review-${review.id}`}
           words={review.words}
           title={review.title}
           theme={theme}

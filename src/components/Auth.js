@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { themes, font, radius } from "@/lib/theme";
+import { DEMO_HREF } from "@/lib/links";
 
 const COPY = {
   login: { button: "Sign in to Ming", busy: "Signing in..." },
@@ -12,7 +13,13 @@ const COPY = {
 
 export default function Auth({ theme = "light", recovery = false, onRecovered }) {
   const t = themes[theme];
-  const [mode, setMode] = useState(recovery ? "update" : "login");
+  // The demo's "Create account" links here with ?signup. (This screen only renders in the
+  // browser; the server sends the loading screen, so this can't cause a hydration mismatch.)
+  const [mode, setMode] = useState(() => {
+    if (recovery) return "update";
+    const signup = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("signup");
+    return signup ? "signup" : "login";
+  });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -258,6 +265,35 @@ export default function Auth({ theme = "light", recovery = false, onRecovered })
           <button type="button" onClick={() => switchMode("login")} style={linkStyle(t)}>
             Back to sign in
           </button>
+        )}
+        {(mode === "login" || mode === "signup") && (
+          <>
+            <div aria-hidden style={{ display: "flex", alignItems: "center", gap: "10px", margin: "2px 0" }}>
+              <div style={{ flex: 1, height: "1px", background: t.border }} />
+              <span style={{ fontSize: "12px", color: t.textFaint }}>or</span>
+              <div style={{ flex: 1, height: "1px", background: t.border }} />
+            </div>
+            <a
+              href={DEMO_HREF}
+              className="hov"
+              style={{
+                display: "block",
+                padding: "11px",
+                borderRadius: radius.md,
+                border: `1px solid ${t.accentBorder}`,
+                color: t.accent,
+                fontSize: "13.5px",
+                fontWeight: 600,
+                textAlign: "center",
+                textDecoration: "none",
+              }}
+            >
+              Try the demo first
+              <span style={{ display: "block", fontSize: "12px", fontWeight: 400, color: t.textMuted, marginTop: "2px" }}>
+                Look around with sample progress. No account needed.
+              </span>
+            </a>
+          </>
         )}
         {(mode === "login" || mode === "signup") && (
           <p style={{ fontSize: "12.5px", color: t.textMuted, textAlign: "center", margin: 0 }}>

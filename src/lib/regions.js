@@ -108,9 +108,14 @@ export const REGIONS = [
     culture: "Multicultural society — Chinese, Malay, Indian, Western all coexist. Food is a national obsession.",
     food: ["海南鸡饭 (Hǎinán jīfàn) — Hainanese chicken rice", "肉骨茶 (ròugǔchá) — bak kut teh pork rib soup", "辣椒螃蟹 (làjiāo pángxiè) — chilli crab"],
     scenarios: ["Hawker centre lunch", "Business meeting", "Ordering at a kopitiam"],
-    tip: "Singaporean Mandarin is called 华语 (Huáyǔ) not 普通话 (Pǔtōnghuā). It's mutually intelligible but has unique vocabulary and a distinctive rhythm.",
+    tip: "Singaporean Mandarin is called 华语 (Huáyǔ) not 普通话 (Pǔtōnghuà). It's mutually intelligible but has unique vocabulary and a distinctive rhythm.",
   },
 ];
+
+// The learner's first message when they start a lesson from the map.
+export function regionPrompt(region) {
+  return `I want to focus on ${region.name} (${region.chineseName}). Tell me about the accent and culture there, and teach me a few useful local phrases.`;
+}
 
 export const REGION_TYPES = {
   mainland: { label: "Mainland China", color: "#d4a843" },

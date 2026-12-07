@@ -3,8 +3,10 @@ import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { themes, radius } from "@/lib/theme";
 import { useInstallPrompt } from "@/lib/hooks";
+import { SIGNUP_HREF } from "@/lib/links";
 
-export default function SettingsTab({ user, settings, updateSettings, profile, onUpdateProfile }) {
+// In the demo (`demo`), the goal only changes on this page and there's no account to show.
+export default function SettingsTab({ user, settings, updateSettings, profile, onUpdateProfile, demo = false }) {
   const t = themes[settings.theme];
   const [goal, setGoal] = useState(profile?.goal_text || "");
   const [deadline, setDeadline] = useState(profile?.deadline_date || "");
@@ -16,11 +18,13 @@ export default function SettingsTab({ user, settings, updateSettings, profile, o
   async function saveGoal() {
     setGoalState("saving");
     const patch = { goal_text: goal.trim() || null, deadline_date: deadline || null };
-    const { data, error } = await supabase.from("profiles").update(patch).eq("id", user.id).select("id");
-    if (error || !data?.length) {
-      console.error("Goal save failed:", error);
-      setGoalState("error");
-      return;
+    if (!demo) {
+      const { data, error } = await supabase.from("profiles").update(patch).eq("id", user.id).select("id");
+      if (error || !data?.length) {
+        console.error("Goal save failed:", error);
+        setGoalState("error");
+        return;
+      }
     }
     onUpdateProfile(patch);
     setGoalState("saved");
@@ -197,22 +201,48 @@ export default function SettingsTab({ user, settings, updateSettings, profile, o
         </Group>
 
         <Group label="Account" t={t}>
-          <Row title="Signed in" sub={user.email} t={t}>
-            <button
-              onClick={() => supabase.auth.signOut()}
-              style={{
-                padding: "7px 14px",
-                borderRadius: radius.sm,
-                background: "transparent",
-                border: `1px solid ${t.border}`,
-                color: t.danger,
-                fontSize: "12.5px",
-                fontWeight: 500,
-              }}
+          {demo ? (
+            <Row
+              title="You're trying the demo"
+              sub="Nothing here is saved. Create a free account to keep your progress and chat with the real Ming."
+              t={t}
             >
-              Sign out
-            </button>
-          </Row>
+              <a
+                href={SIGNUP_HREF}
+                className="hov-solid"
+                style={{
+                  display: "inline-block",
+                  padding: "7px 14px",
+                  borderRadius: radius.sm,
+                  background: t.accent,
+                  color: t.btnText,
+                  fontSize: "12.5px",
+                  fontWeight: 600,
+                  textDecoration: "none",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Create account
+              </a>
+            </Row>
+          ) : (
+            <Row title="Signed in" sub={user.email} t={t}>
+              <button
+                onClick={() => supabase.auth.signOut()}
+                style={{
+                  padding: "7px 14px",
+                  borderRadius: radius.sm,
+                  background: "transparent",
+                  border: `1px solid ${t.border}`,
+                  color: t.danger,
+                  fontSize: "12.5px",
+                  fontWeight: 500,
+                }}
+              >
+                Sign out
+              </button>
+            </Row>
+          )}
         </Group>
 
         <p style={{ fontSize: "12px", color: t.textFaint, textAlign: "center", margin: "6px 0 0" }}>

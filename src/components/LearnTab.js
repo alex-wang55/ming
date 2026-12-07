@@ -43,6 +43,7 @@ export default function LearnTab({
       streak={streak}
       activity={activity}
       onStartLesson={onStartLesson}
+      currentLessonId={currentLessonId}
       theme={theme}
       goalText={goalText}
       deadlineDate={deadlineDate}

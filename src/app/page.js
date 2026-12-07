@@ -9,6 +9,7 @@ import { isDue, nextReview } from "@/lib/review";
 import { computeStreak, STREAK_HISTORY_DAYS } from "@/lib/streak";
 import { parseToneTags } from "@/lib/tags";
 import { findLesson } from "@/lib/lessons";
+import { regionPrompt } from "@/lib/regions";
 import { DAILY_MESSAGE_LIMIT, usageDateKey } from "@/lib/limits";
 import Auth from "@/components/Auth";
 import GoalSetup from "@/components/GoalSetup";
@@ -268,10 +269,7 @@ export default function Home() {
   }
 
   function handleStartRegion(region) {
-    startConversation(
-      `I want to focus on ${region.name} (${region.chineseName}). Tell me about the accent and culture there, and teach me a few useful local phrases.`,
-      null
-    );
+    startConversation(regionPrompt(region), null);
   }
 
   async function handleFinishLesson() {

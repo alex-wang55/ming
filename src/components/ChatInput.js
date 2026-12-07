@@ -17,7 +17,18 @@ function extensionFor(mimeType) {
   return "webm";
 }
 
-export default function ChatInput({ onSend, disabled, theme, compact = false, usageLeft = null, onFocusChange }) {
+// `voice` turns the mic on (it needs a signed-in user to transcribe), and `note`
+// replaces the keyboard hint under the box.
+export default function ChatInput({
+  onSend,
+  disabled,
+  theme,
+  compact = false,
+  usageLeft = null,
+  onFocusChange,
+  voice = true,
+  note = null,
+}) {
   const [value, setValue] = useState("");
   const [mic, setMic] = useState("idle"); // idle | starting | recording | transcribing
   const [error, setError] = useState(null);
@@ -29,9 +40,14 @@ export default function ChatInput({ onSend, disabled, theme, compact = false, us
   const t = themes[theme];
 
   useEffect(() => {
-    if (!ta.current) return;
-    ta.current.style.height = "auto";
-    ta.current.style.height = Math.min(ta.current.scrollHeight, 140) + "px";
+    const el = ta.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const full = el.scrollHeight;
+    el.style.height = Math.min(full, 140) + "px";
+    // Scroll only past the max height. The line height isn't a whole number of pixels,
+    // so a single line overflowed by a fraction and showed a scrollbar on Windows.
+    el.style.overflowY = full > 140 ? "auto" : "hidden";
   }, [value, mic]);
 
   useEffect(
@@ -113,7 +129,7 @@ export default function ChatInput({ onSend, disabled, theme, compact = false, us
   const canSend = !!value.trim() && !busy && !recording;
   const keepFocus = (e) => e.preventDefault(); // tapping a button shouldn't close the phone keyboard
 
-  let hint = compact ? null : "Enter to send · Shift + Enter for a new line · tap the mic to speak";
+  let hint = note || (compact ? null : `Enter to send · Shift + Enter for a new line${voice ? " · tap the mic to speak" : ""}`);
   if (usageLeft !== null && usageLeft <= 5) {
     hint = usageLeft === 0 ? "You've used today's messages. They reset tomorrow." : `${usageLeft} message${usageLeft === 1 ? "" : "s"} left today`;
   }
@@ -179,7 +195,6 @@ export default function ChatInput({ onSend, disabled, theme, compact = false, us
               fontSize: "14.5px",
               lineHeight: 1.55,
               resize: "none",
-              overflowY: "auto",
               maxHeight: "140px",
               paddingTop: "8px",
               paddingBottom: "8px",
@@ -188,11 +203,12 @@ export default function ChatInput({ onSend, disabled, theme, compact = false, us
         )}
 
         {/* The mic gives way to Send once there's text, like a single smart button. */}
-        {canSend ? (
+        {canSend || !voice ? (
           <RoundButton
             key="send"
             onPointerDown={keepFocus}
             onClick={submit}
+            disabled={!canSend}
             title="Send"
             aria-label="Send message"
             style={{ background: t.accent, border: `1px solid ${t.accent}`, color: t.btnText }}
